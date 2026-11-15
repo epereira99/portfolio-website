@@ -1,9 +1,10 @@
 """blender -b -P tools/blender/lowpoly/scene.py -- public/models/walk-scene.glb
 
 The low-poly landscape he walks through, styled after the approved mockup (flat colours, two tones per face):
-broad faceted ground, a two-tone dirt path along src/journey/lowpoly/path.json, a few pine clusters, layered
-mountain ridges and a handful of clouds. Each material is named after a colour slot (src/journey/lowpoly/daylight.ts)
-that the web swaps per time of day; each face's tone is baked into a vertex colour (common.tone).
+broad faceted ground, a two-tone dirt path along src/journey/lowpoly/path.json, a few pine clusters and layered
+mountain ridges (the clouds are painted in the web's sky). Each material is named after a colour slot
+(src/journey/lowpoly/daylight.ts) that the web swaps per time of day; each face's tone is baked into a vertex colour
+(common.tone).
 """
 
 import math
@@ -11,7 +12,17 @@ import os
 import random
 import sys
 
-from mathutils import Vector
+from mathutils import Vector, noise
+
+
+def fbm(x, y, z, octaves=4):
+    """Smooth noise, about -1 to 1."""
+    v, a, f = 0.0, 0.5, 1.0
+    for i in range(octaves):
+        v += a * noise.noise(Vector((x * f, y * f, z + i * 3.7)))
+        a, f = a * 0.5, f * 2.07
+    return v
+
 
 sys.path.insert(0, os.path.dirname(__file__))
 import common as c  # noqa: E402
@@ -28,10 +39,13 @@ Y_BACK = Y0 - 14 * CELL  # the land goes on behind him too (whole ground cells, 
 # The colours here are only for previews in Blender; the web replaces them by slot name.
 M = {k: c.material(k, h) for k, h in [
     ("ground", "#4b5e5a"), ("path", "#b98b66"), ("tree", "#2f4a42"), ("trunk", "#3a2f2a"), ("rock", "#6b6a72"),
-    ("ridge_near", "#5d4c70"), ("ridge_mid", "#6f5a7e"), ("ridge_far", "#7d6788"), ("cloud", "#e9a88a"),
+    ("ridge_near", "#5d4c70"), ("ridge_mid", "#6f5a7e"), ("ridge_far", "#7d6788"), ("snow", "#f4eef0"),
     ("wall", "#efe6da"), ("roof", "#b4553a"), ("sign", "#d93a32"),
     ("sign_dark", "#1d1f24"), ("sign_green", "#86bc25"), ("letters", "#ffffff"), ("ju", "#961b81"),
     ("flag_blue", "#006aa7"), ("flag_yellow", "#fecc02"),
+    ("flower_white", "#f3efe8"), ("flower_yellow", "#f0c64a"), ("flower_lavender", "#a18ccf"),
+    ("flower_pink", "#e0608c"), ("wood", "#8f6443"), ("glass", "#566576"),
+    ("fruit_orange", "#ec8a2c"), ("fruit_red", "#d8402f"), ("fruit_green", "#8fbf45"), ("fruit_purple", "#6a3d78"),
 ]}
 
 
@@ -71,23 +85,73 @@ for j in range(ny):
         a = j * (nx + 1) + i
         b, d, e = a + 1, a + nx + 1, a + nx + 2
         faces += [(a, b, e), (a, e, d)] if (i + j) % 2 else [(a, b, d), (b, e, d)]
-c.tone(c.mesh("ground", verts, faces, [M["ground"]]))
+ground = c.tone(c.mesh("ground", verts, faces, [M["ground"]]))
+# In patches of lighter and darker green (art/references/upgrade-path-*.png), on top of the light's tone.
+col = ground.data.color_attributes["Col"]
+for poly in ground.data.polygons:
+    cx, cy, _ = poly.center
+    k = 0.86 + 0.14 * min(max(0.5 + 0.9 * fbm(cx / 18, cy / 18, 51.0), 0.0), 1.0)
+    for li in poly.loop_indices:
+        r_, g_, b_, a_ = col.data[li].color
+        col.data[li].color = (r_ * k, g_ * k, b_ * k, a_)
 
-# Path: two strips along the polyline, the left one lit and the right one in shade, like the mockup.
-# The walk starts at the path's first point, but the camera sits behind him: the road continues its curve back past
-# the bottom of the screen so it doesn't begin under his feet.
+# Path: a worn dirt road (art/references/upgrade-path-*.png), sampled every ROAD_STEP along the polyline. Across it,
+# from his left to his right: a ragged edge where the grass creeps in, a wheel rut, a low grassy strip down the
+# middle, the other rut and the other edge; lighter dusty patches along it. He walks the strip, at the road's 6 cm
+# (DioramaWalk's ON_ROAD). The walk starts at the path's first point, but the camera sits behind him: the road
+# continues its curve back past the bottom of the screen so it doesn't begin under his feet.
 ROAD = c.read_path(lead=True)
-verts, faces, mats = [], [], []
-for k, (x, y) in enumerate(ROAD):
-    (xa, ya), (xb, yb) = ROAD[max(k - 1, 0)], ROAD[min(k + 1, len(ROAD) - 1)]
-    t = Vector((xb - xa, yb - ya, 0)).normalized()
-    n = Vector((-t.y, t.x, 0)) * (PATH_W / 2)
-    verts += [(x + n.x, y + n.y, 0.06), (x, y, 0.06), (x - n.x, y - n.y, 0.06)]  # left, centre, right
-for k in range(len(ROAD) - 1):
-    a = 3 * k
-    faces += [(a, a + 1, a + 4, a + 3), (a + 1, a + 2, a + 5, a + 4)]
-path = c.mesh("path", verts, faces, [M["path"]])
-c.tone(path, fixed=lambda poly: 1.0 if poly.index % 2 == 0 else 0.86)
+ROAD_STEP = 0.9
+pts = [Vector((x, y, 0)) for x, y in ROAD]
+cum = [0.0]
+for a, b in zip(pts, pts[1:]):
+    cum.append(cum[-1] + (b - a).length)
+
+
+def road_at(dist):
+    for i in range(len(cum) - 1):
+        if dist <= cum[i + 1]:
+            return pts[i].lerp(pts[i + 1], (dist - cum[i]) / max(cum[i + 1] - cum[i], 1e-9))
+    return pts[-1]
+
+
+n_s = int(cum[-1] / ROAD_STEP)
+samples = [road_at(k * cum[-1] / n_s) for k in range(n_s + 1)]
+ROAD_SAMPLES = []  # (point, unit normal to his left, distance along): for the pebbles too
+for k, pt in enumerate(samples):
+    t = (samples[min(k + 1, n_s)] - samples[max(k - 1, 0)]).normalized()
+    ROAD_SAMPLES.append((pt, Vector((-t.y, t.x, 0)), k * cum[-1] / n_s))
+ACROSS = [1.3, 1.0, 0.62, 0.32, 0.18, -0.18, -0.32, -0.62, -1.0, -1.3]  # left of the centre line, m
+HEIGHT = [0.025, 0.06, 0.042, 0.06, 0.07, 0.07, 0.06, 0.042, 0.06, 0.025]
+RUTS, SHOULDERS, STRIP = (1, 2, 6, 7), (0, 8), 4  # bands between neighbouring points
+verts, faces, mats, tones = [], [], [], []
+grassy = []  # whether the middle strip has grass at each sample
+for pt, n, dist in ROAD_SAMPLES:
+    across = ACROSS[:]
+    across[0] += 0.45 * fbm(dist / 2, 0.0, 61.0)  # the edges wander in and out
+    across[-1] -= 0.45 * fbm(dist / 2, 5.0, 61.0)
+    # The middle strip as wheels and feet leave it: meandering, swelling and thinning, gone in places, each edge
+    # ragged on its own (straight down the centre at one width, it looked drawn with a ruler).
+    mid = 0.13 * fbm(dist / 6, 0.0, 65.0)
+    half = 0.17 + 0.2 * fbm(dist / 4, 2.0, 66.0)
+    left = mid + max(half, 0.02) + 0.08 * fbm(dist / 0.8, 0.0, 63.0)
+    right = mid - max(half, 0.02) - 0.08 * fbm(dist / 0.8, 5.0, 63.0)
+    across[4], across[5] = max(left, right + 0.02), min(right, left - 0.02)
+    across[3], across[6] = max(0.32, across[4] + 0.06), min(-0.32, across[5] - 0.06)
+    grassy.append(half > 0.08)
+    verts += [(pt.x + n.x * u, pt.y + n.y * u, h) for u, h in zip(across, HEIGHT)]
+W = len(ACROSS)
+for k in range(n_s):
+    dist = ROAD_SAMPLES[k][2]
+    for q in range(W - 1):
+        a = k * W + q
+        faces.append((a, a + 1, a + W + 1, a + W))
+        mats.append(1 if q == STRIP and grassy[k] and grassy[k + 1] else 0)
+        dust = min(max(0.5 + 0.8 * fbm(dist / 7, q * 0.3, 67.0), 0.0), 1.0)
+        tones.append(0.9 if mats[-1] == 1 else (0.84 + 0.16 * dust) * (0.9 if q in RUTS else 0.95 if q in SHOULDERS else 1))
+path = c.mesh("path", verts, faces, [M["path"], M["ground"]], mats)
+c.tone(path, fixed=lambda poly: tones[poly.index])
+EDGE = [verts[k * W + W - 1][:2] for k in range(n_s + 1)]  # its +x side as built (it wanders), up the road
 
 
 # Trees, bushes and rocks: KayKit Forest Nature Pack (CC0, Kay Lousberg, art/raw/kaykit-forest). Each model's faces
@@ -187,6 +251,43 @@ def any_tree(deep=1.0, rng=rnd):
 GRASS = family("Grass_1_") + family("Grass_2_")
 for t in GRASS:
     c.soft_tone(t)
+
+
+def flower_clump(name, head, stems, spike=False):
+    """A clump of wildflowers as a hidden template like the kit's: thin stems, each topped by a faceted head (a tall
+    spike for lavender), the heads on their own colour slot."""
+    r = random.Random(name)
+    verts, faces, mats = [], [], []
+    for _ in range(stems):
+        bx, by, h = r.uniform(-0.18, 0.18), r.uniform(-0.18, 0.18), r.uniform(0.25, 0.45)
+        lx, ly = r.uniform(-0.06, 0.06), r.uniform(-0.06, 0.06)
+        k0 = len(verts)
+        for z, (ox, oy) in ((0.0, (0.0, 0.0)), (h, (lx, ly))):  # a thin three-sided stem, leaning a little
+            verts += [(bx + ox + 0.012 * math.cos(a * math.tau / 3), by + oy + 0.012 * math.sin(a * math.tau / 3), z)
+                      for a in range(3)]
+        for a in range(3):
+            b = (a + 1) % 3
+            faces += [(k0 + a, k0 + b, k0 + 3 + b), (k0 + a, k0 + 3 + b, k0 + 3 + a)]
+            mats += [0, 0]
+        hx, hy, hz = bx + lx, by + ly, h
+        w, up = (0.05, 0.16) if spike else (0.08, 0.05)
+        k1 = len(verts)
+        verts += [(hx + w, hy, hz), (hx, hy + w, hz), (hx - w, hy, hz), (hx, hy - w, hz), (hx, hy, hz + up),
+                  (hx, hy, hz - up * 0.6)]
+        for a in range(4):
+            b = (a + 1) % 4
+            faces += [(k1 + a, k1 + b, k1 + 4), (k1 + b, k1 + a, k1 + 5)]
+            mats += [1, 1]
+    ob = c.mesh(name, verts, faces, [M["tree"], M[head]], mats)
+    c.tone(ob, fixed=lambda poly: 0.85 if poly.material_index == 0 else 1.0)
+    ob.hide_render = True
+    ob["height"] = max(v.co.z for v in ob.data.vertices)
+    bpy.context.scene.collection.objects.unlink(ob)  # kept as data only, like the kit's templates
+    return ob
+
+
+FLOWERS = [flower_clump("Flowers_White", "flower_white", 6), flower_clump("Flowers_Yellow", "flower_yellow", 5),
+           flower_clump("Flowers_Lavender", "flower_lavender", 7, spike=True)]
 FPH = [rnd.uniform(0, math.tau) for _ in range(6)]
 
 
@@ -253,7 +354,7 @@ while y < Y1 - 30:
     y += rnd.uniform(1.2, 2.2)
 
 # Braga, where it all started: a hamlet where the road begins, behind him at the start. White cottages under
-# terracotta roofs line the road's first stretch, which opens onto a little square with a church at its end.
+# terracotta roofs, a market and a church line the road's first stretch, which opens onto a little square at its end.
 def road_x(y):
     """The drawn road's x at Blender y, its lead behind the start included."""
     if y <= ROAD[0][1]:
@@ -264,89 +365,104 @@ def road_x(y):
     return ROAD[-1][0]
 
 
+def road_edge(y):
+    """The x of the road's +x side as it was built, wandering in and out, at Blender y."""
+    for (x0, y0), (x1, y1) in zip(EDGE, EDGE[1:]):
+        if y0 <= y <= y1:
+            return x0 + (x1 - x0) * (y - y0) / (y1 - y0)
+    return road_x(y) + PATH_W / 2
+
+
+assert all(abs(x - road_x(y) - PATH_W / 2) < 1.0 for x, y in EDGE[:30]), "EDGE is not the road's +x side"
 SQUARE_Y = ROAD[0][1] - 6  # the square's middle, just past where the road begins
 VILLAGE = (SQUARE_Y - 16, -9)  # y span kept clear of the woods for it
-parts = []  # (verts, faces, material index) per closed piece, in world space
+import village as v  # noqa: E402  (the buildings themselves, after art/references/upgrade-path-behind.png)
+
 gardens, farms = [], []
-WALL, ROOF, DARK, STONE, PAVING = range(5)
 
 
-def piece(cx, cy, z, yaw, local, faces, mat):
-    cs, sn = math.cos(yaw), math.sin(yaw)
-    parts.append(([(cx + x * cs - y * sn, cy + x * sn + y * cs, z + h) for x, y, h in local], faces, mat))
+def house(cx, cy, yaw, w, d, h, rng, plan=None):
+    """A cottage (village.py) whose front (local -y) faces along yaw, sunk to stand on the lowest ground under it (for
+    a planned one, under all it might cover however it turns: its wing, a width of its own)."""
+    a = max(w, plan.get("width", w)) / 2 + plan.get("wing", 0.0) if plan else w / 2
+    b = a if plan else d / 2
+    gx = cx if v.MIRROR is None else 2 * v.MIRROR - cx  # where it will really stand
+    v.house(cx, cy, min(ground_z(gx + dx, cy + dy) for dx in (-a, a) for dy in (-b, b)) - v.SINK, yaw, w, d, h, rng,
+            plan)
 
 
-def box(x0, x1, y0, y1, z0, z1):
-    return ([(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1),
-             (x0, y1, z1)], [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
-
-
-def gable(x0, x1, y0, y1, z, rise):
-    """A roof ridged along local x."""
-    ym = (y0 + y1) / 2
-    return ([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z), (x0, ym, z + rise), (x1, ym, z + rise)],
-            [(0, 3, 2, 1), (0, 1, 5, 4), (2, 3, 4, 5), (0, 4, 3), (1, 2, 5)])
-
-
-def spire(h, z, rise):
-    return ([(-h, -h, z), (h, -h, z), (h, h, z), (-h, h, z), (0, 0, z + rise)],
-            [(0, 3, 2, 1), (0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)])
-
-
-def house(cx, cy, yaw, w, d, h, rng):
-    """A cottage whose front (local -y) faces along yaw: whitewashed walls, a door, windows, an overhanging roof."""
-    z = min(ground_z(cx + dx, cy + dy) for dx in (-w / 2, w / 2) for dy in (-d / 2, d / 2)) - 0.4
-    h += 0.4
-    piece(cx, cy, z, yaw, *box(-w / 2, w / 2, -d / 2, d / 2, 0, h), WALL)
-    piece(cx, cy, z, yaw, *gable(-w / 2 - 0.35, w / 2 + 0.35, -d / 2 - 0.35, d / 2 + 0.35, h, rng.uniform(1.2, 1.7)),
-          ROOF)
-    door = rng.uniform(-w / 4, w / 4)
-    piece(cx, cy, z, yaw, *box(door - 0.45, door + 0.45, -d / 2 - 0.06, -d / 2 + 0.1, 0.35, 2.3), DARK)
-    for wx in (-w / 2 + 0.9, w / 2 - 0.9):
-        if abs(wx - door) > 1.2:
-            piece(cx, cy, z, yaw, *box(wx - 0.4, wx + 0.4, -d / 2 - 0.06, -d / 2 + 0.1, h - 1.6, h - 0.75), DARK)
-        piece(cx, cy, z, yaw, *box(wx - 0.4, wx + 0.4, d / 2 - 0.1, d / 2 + 0.06, h - 1.6, h - 0.75), DARK)
-    for side in (-1, 1):  # a window on each end wall
-        piece(cx, cy, z, yaw, *box(side * w / 2 - 0.1, side * w / 2 + 0.1 * side, -0.4, 0.4, h - 1.6, h - 0.75), DARK)
-
-
-# Along the road, both sides, set back behind a strip of verge; each faces the road.
+# Along the road, both sides, set back behind a strip of verge; each faces the road. Then the whole hamlet is mirrored
+# across the road (Eduardo, 2026-11-14), all but the house closing the square and the fountain before it: what was
+# built on the road's +x side stands, flipped, on its -x side (the screen's right as he faces you), and the -x side's
+# own houses, which stood in among the woods, are gone. Every draw from the hamlet's stream is still made, so all else
+# keeps its place.
 for side in (-1, 1):
     # Clear of the camera, wherever the viewer turns it round him at the start; on his left (-x, the screen's right
     # as he faces you) they start farther back, so the church shows past them.
     y = (-24 if side < 0 else -13) - back.uniform(0, 2)
+    # On his right (+x), the first three as art/references/upgrade-path-behind.png has them, each standing back as far
+    # as it must for none to hide the next (village.LEFT_ROW); a set back of None sends the house to stand beside the
+    # one closing the square instead (its garden tree stays here).
+    row = list(v.LEFT_ROW) if side > 0 else []
     while y > SQUARE_Y + 3:
         w, d = back.uniform(3.8, 5.2), back.uniform(3.2, 4.0)
-        cx = road_x(y) + side * (PATH_W / 2 + 2.2 + d / 2)
-        house(cx, y, -side * math.pi / 2 + back.uniform(-0.06, 0.06), w, d, back.uniform(2.6, 3.4), back)
+        set_back, plan = row.pop(0) if row else (0.0, None)
+        cx = road_x(y) + side * (PATH_W / 2 + 2.2 + d / 2 + (set_back or 0.0))
+        at = (road_x(SQUARE_Y + 6) + 7.5, SQUARE_Y - 8.5) if set_back is None else (cx, y)
+        yaw, h = -side * math.pi / 2 + back.uniform(-0.06, 0.06), back.uniform(2.6, 3.4)
+        flip = at[1] > SQUARE_Y + 6  # its garden tree goes with it if it stands along the road
+        if side > 0:
+            v.MIRROR = road_x(at[1])
+            house(*at, yaw, w, d, h, back, plan)
+            v.MIRROR = None
+        else:
+            back.uniform(1.2, 1.7), back.uniform(-w / 4, w / 4)  # what house() drew
         if back.random() < 0.6:  # a garden tree behind it
-            gardens.append(place(ROUND, cx + side * (d / 2 + 2.2), y + back.uniform(-1.5, 1.5), back.uniform(3.5, 5),
-                                 rng=back))
+            tx, ty, th = cx + side * (d / 2 + 2.2), y + back.uniform(-1.5, 1.5), back.uniform(3.5, 5)
+            if side > 0:
+                gardens.append(place(ROUND, 2 * road_x(y) - tx if flip else tx, ty, th, rng=back))
+            else:
+                back.choice(ROUND), back.uniform(-0.5, 0.5)  # what place() drew
         y -= w + back.uniform(1.6, 3.2)
-# The square: paving where the road ends, houses round its sides, and the church closing it, facing up the road.
+# The square where the road ends: houses round its sides, and the church closing it, facing up the road (its own floor
+# and fountain come after them, below).
 sx = road_x(SQUARE_Y + 6)
-parts.append(([(sx - 7, SQUARE_Y - 6, 0.05), (sx + 7, SQUARE_Y - 6, 0.05), (sx + 7, SQUARE_Y + 6.2, 0.05),
-               (sx - 7, SQUARE_Y + 6.2, 0.05)], [(0, 1, 2, 3)], PAVING))
-house(sx + 10.5, SQUARE_Y - 1, -math.pi / 2, 5.5, 4, 3.2, back)
-house(sx + 10.5, SQUARE_Y + 6, -math.pi / 2, 4.4, 3.6, 2.8, back)
-house(sx, SQUARE_Y - 8.5, 0, 6, 4, 3.4, back)  # closing the square's far end
-# The church on the square's side to his left (the screen's right as he faces you), its gable end and door facing
-# across the square (+x), the bell tower at its front corner nearest the road.
-cx, cy = sx - 13, SQUARE_Y - 5
-z = ground_z(cx, cy) - 0.4
-piece(cx, cy, z, 0, *box(-5, 5, -3, 3, 0, 4.6), WALL)  # the nave runs along local x
-piece(cx, cy, z, 0, *gable(-5.3, 5.3, -3.3, 3.3, 4.6, 2.0), ROOF)
-piece(cx, cy, z, 0, *box(4.9, 5.06, -0.7, 0.7, 0.4, 3.2), DARK)  # its door, under a tall window
-piece(cx, cy, z, 0, *box(4.9, 5.06, -0.5, 0.5, 3.6, 4.4), DARK)
-tx, ty = cx + 3.7, cy + 4.3
-piece(tx, ty, z, 0, *box(-1.3, 1.3, -1.3, 1.3, 0, 8.6), WALL)
-piece(tx, ty, z, 0, *box(-0.45, 0.45, 1.26, 1.4, 6.6, 7.8), DARK)  # the belfry opening, toward the road
-piece(tx, ty, z, 0, *spire(1.5, 8.6, 2.8), ROOF)
-# Low dry-stone walls along the verges, where the hamlet begins.
+# After the ochre house and in line with it, close up behind one another (Eduardo, 2026-11-14), each keeping the look it
+# had where it stood before (drawn in the same order, so the same roof and door): one fronting the square behind a
+# picket fence; and before it, at the road's end, one whose walled garden reaches to the road like theirs. Both
+# mirrored with the rest to his left.
+v.MIRROR = road_x(SQUARE_Y + 1.95)
+house(road_x(SQUARE_Y + 1.95) + PATH_W / 2 + 9.7, SQUARE_Y + 1.95, -math.pi / 2, 5.5, 4, 3.2, back,
+      {"tint": (1.0, 1.0, 1.0), "storeys": 2, "porch": False, "garden": "picket"})
+v.MIRROR = road_x(SQUARE_Y + 8.5)
+house(road_x(SQUARE_Y + 8.5) + PATH_W / 2 + 9.5, SQUARE_Y + 8.5, -math.pi / 2, 4.4, 3.6, 2.8, back,
+      {"tint": (1.0, 0.85, 0.64), "storeys": 2, "porch": False, "garden": "stone", "deep": 6.8})
+v.MIRROR = None
+# Closing the square's far end, facing up the road: two storeys over a door in the middle, under a porch.
+house(sx, SQUARE_Y - 8.5, math.pi, 6, 4, 3.4, back, {"storeys": 2, "porch": True, "garden": None, "door": 0.0})
+# Then the square itself, round what already stands on it: cobbles, a fountain in its middle, benches, orange trees;
+# and its setts carried on up beside the road to the church's door (Eduardo, 2026-11-14): from the road's edge, as it
+# wanders, to the church's front wall, as far as its tower, the door in their middle.
+cy = -27.0  # the church's door, next to the market (below)
+v.square(sx - 7, sx + 7, SQUARE_Y - 6, SQUARE_Y + 6.2, sx, SQUARE_Y,
+         court=(road_edge, road_x(cy) + PATH_W / 2 + 4.0, cy + 3.0))
+# The church, next to the market (Eduardo, 2026-11-14): laid out on the road's -x side, its gable end and door facing
+# the road, its step in line with the stalls' fronts, the bell tower at the front corner nearest them (its clock
+# looking up the road); mirrored with the rest, to stand on the road's +x side (the screen's left). After the square,
+# so the setts run on under its walls.
+cx = road_x(cy) - (PATH_W / 2 + 3.4 + 5.6)
+v.MIRROR = road_x(cy)
+v.church(cx, cy, ground_z(2 * v.MIRROR - cx, cy) - v.SINK)
+v.MIRROR = None
+# Where the hamlet begins: the market, three stalls of fruit and vegetables in a row along the road, each facing it
+# from 3 m back (Eduardo, 2026-11-14), laid out on his left and mirrored with the rest to his right (+x, the screen's left).
 for side in (-1, 1):
-    y0 = -15 if side < 0 else -10
-    x0 = road_x(y0) + side * (PATH_W / 2 + 0.9)
-    piece(x0, y0, -0.3, 0, *box(-0.2, 0.2, -back.uniform(3.5, 5.5), 0, 0, 0.6), STONE)
+    back.uniform(3.5, 5.5)  # what the hamlet's stream drew here for the verge walls, now gone: the layout keeps still
+for look, my in ((1, -12.6), (0, -15.8), (2, -19.0)):
+    mx, v.MIRROR = road_x(my) - (PATH_W / 2 + 4.55), road_x(my)
+    v.stall(mx, my, min(ground_z(2 * road_x(my) - mx - dx, my + dy) for dx in (-0.6, 1.1) for dy in (-1.45, 1.45))
+            - v.SINK, math.pi / 2, look)
+    v.MIRROR = None
 # And a few farms out on the hills behind.
 for _ in range(7):
     fx, fy = back.uniform(-70, 70), back.uniform(-120, -60)
@@ -354,18 +470,16 @@ for _ in range(7):
         farms.append((fx, fy))
         house(fx, fy, back.uniform(0, math.tau), back.uniform(4, 6), back.uniform(3.4, 4.2), back.uniform(2.8, 3.4), back)
 
-verts, faces, mats = [], [], []
-for vs, fs, mat in parts:
-    k = len(verts)
-    verts += vs
-    faces += [tuple(k + i for i in f) for f in fs]
-    mats += [mat] * len(fs)
-village = c.mesh("village", verts, faces, [M["wall"], M["roof"], M["trunk"], M["rock"], M["path"]], mats)
-c.tone(village)
+v.build(M, occluders=[ground, path])  # the land counts in the soft shadow baked at the buildings' feet
+# Where the hamlet's chimneys smoke (village.CHIMNEYS, the farms' left out): empties the web finds by name.
+for i, (x, y, z) in enumerate(p for p in v.CHIMNEYS if VILLAGE[0] < p[1] < VILLAGE[1]):
+    mark = bpy.data.objects.new(f"smoke_{i}", None)
+    mark.location = (x, y, z)
+    bpy.context.scene.collection.objects.link(mark)
 
 # The land behind: no trees in the hamlet, woods and a treeline beyond it, and the ridges closing that end too.
 in_village = lambda ob: VILLAGE[0] < ob.location.y < VILLAGE[1] and abs(ob.location.x - road_x(ob.location.y)) < 18
-cleared = [t for t in trees + rocks if in_village(t)]
+cleared = [t for t in trees + rocks if in_village(t) or v.blocked(t.location.x, t.location.y, 0.8)]
 trees, rocks = [t for t in trees if t not in cleared], [r for r in rocks if r not in cleared]
 for ob in cleared:
     bpy.data.objects.remove(ob)
@@ -389,36 +503,6 @@ while x < X_HALF:
               rng=back)
     x += back.uniform(3, 5)
 
-# Mountains: three ridges of two-faced peaks, each farther, taller and paler (by colour slot), like the mockup.
-verts, faces, mats = [], [], []
-# Behind the start, the same ridges face the other way (their own random stream, after the ones ahead).
-RIDGES = [(Y1 + 10, 30, 2, 1, rnd), (Y1 + 90, 55, 1, 1, rnd), (Y1 + 190, 90, 0, 1, rnd),
-          (Y_BACK - 10, 30, 2, -1, back), (Y_BACK - 90, 55, 1, -1, back), (Y_BACK - 190, 90, 0, -1, back)]
-for layer, (y, height, slot, facing, r) in enumerate(RIDGES):
-    x = -520.0
-    while x < 520:
-        w = r.uniform(50, 110) * (1 + (layer % 3) * 0.4)
-        h = height * r.uniform(0.55, 1.0)
-        px = x + w * r.uniform(0.35, 0.65)
-        k = len(verts)
-        verts += [(x, y, -8), (px, y - facing * w * 0.3, -8), (x + w, y, -8), (px, y, h)]  # left, front, right, peak
-        faces += [(k, k + 1, k + 3), (k + 1, k + 2, k + 3)] if facing > 0 else [(k, k + 3, k + 1), (k + 1, k + 3, k + 2)]
-        mats += [slot, slot]
-        x += w * r.uniform(0.5, 0.8)  # overlap neighbours so the ridge reads as one line
-ridges = c.mesh("mountains", verts, faces, [M["ridge_far"], M["ridge_mid"], M["ridge_near"]], mats)
-c.tone(ridges, fixed=lambda poly: 1.0 if poly.index % 2 == 0 else 0.84)  # left faces lit, right in shade
-
-# Clouds: a few flattened low-poly blobs, high up.
-puffs = []
-for rng, (y0, y1) in ((rnd, (120, Y1 + 200)), (back, (Y_BACK - 150, -90))):  # ahead, then behind the start
-    for _ in range(6):
-        cx, cy, cz = rng.uniform(-160, 160), rng.uniform(y0, y1), rng.uniform(55, 90)
-        for dx, r in ((0, 6), (7, 4.5), (-6.5, 4)):
-            ob = c.primitive("primitive_ico_sphere_add", M["cloud"], subdivisions=1, radius=r,
-                             location=(cx + dx, cy, cz))
-            ob.scale = (1.6, 1.0, 0.5)
-            puffs.append(ob)
-c.tone(c.join(puffs, "clouds"))
 
 # Signs by the road, where a chapter comes in: each a slab on a plinth, its name in raised letters.
 FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"  # Blender's own font where it's missing
@@ -470,6 +554,9 @@ def road_gap(px, py):
 ROAD_CLEAR = PATH_W / 2 + 0.6  # no part of a sign comes closer to the road's centre than this
 
 
+SIGN_SPOTS = []  # where the signs stand, for the meadow to keep clear
+
+
 def stand(pieces, name, d, side, back):
     """Joins a sign's pieces and stands it d along the road, `back` from its edge on his right (side 1) or left (-1),
     its face turned toward him as he walks up; nothing grows in front of it or through it. He covers 14 a screen."""
@@ -502,10 +589,11 @@ def stand(pieces, name, d, side, back):
         if poly.material_index in bright:
             for li in poly.loop_indices:
                 col.data[li].color = (1, 1, 1, 1)
-    near = [o for o in trees + rocks if (o.location.x - x) ** 2 + (o.location.y - y) ** 2 < 7 ** 2]
+    near = {o for o in trees + rocks if (o.location.x - x) ** 2 + (o.location.y - y) ** 2 < 7 ** 2}  # a set: the meadow's thousands
     trees, rocks = [t for t in trees if t not in near], [r for r in rocks if r not in near]
     for ob in near:
         bpy.data.objects.remove(ob)
+    SIGN_SPOTS.append((x, y))
     return x, y, -heading - side * 0.5  # where it stands, and its turn
 
 
@@ -516,7 +604,9 @@ def slab_on_plinth(h, w, t, mat, plinth_mat):
     bpy.ops.object.transform_apply(scale=True)
     plinth = c.primitive("primitive_cube_add", plinth_mat, size=1, location=(0.15 * w / 5, 0, 0.1))
     plinth.scale = (w * 1.17, t + 0.6, 0.3)
-    return slab, plinth
+    bpy.context.view_layer.objects.active = plinth
+    bpy.ops.object.transform_apply(scale=True)  # so the bevel is the same width on every edge
+    return c.bevel(slab, 0.015), c.bevel(plinth, 0.015)
 
 
 # The University of Minho's sign, as at the entrance of Campus de Gualtar (art/references/uminho): a long red slab on
@@ -646,6 +736,211 @@ pieces = [slab, plinth] + [prism([(mx + (x - 40) * u, mz + (131 - y) * u) for x,
                                  M["sign_dark"]) for pts in EF_MARK]
 pieces.append(letters("effektify", 0.58 * EF_W, mx + 78 * u + 0.3, 0.2 + EF_H * 0.38, -EF_T / 2, M["sign_dark"]))
 stand(pieces, "effektify_sign", 115, -1, 3.0)
+
+# Last of all, the meadow and the mountains with their forest: they add tens of thousands of objects, and every
+# Blender operation after them crawls (a sign's bevel took 13 s), so nothing else is built after them.
+# The meadow alive (art/references/upgrade-path-*.png): grass tufts, wildflowers in drifts of one kind and small
+# stones, densest by the road and thinning out across the fields; pebbles on the road and, through the village, flat
+# stones along its verges. Their own random stream, so everything placed before keeps its place.
+meadow = random.Random(31)
+gy = Y_BACK + 12
+while gy < Y1 - 12:
+    gx = -45.0
+    while gx < 45.0:
+        y = gy + meadow.uniform(-0.7, 0.7)
+        x = road_x(y) + gx + meadow.uniform(-0.5, 0.5)
+        gx += 1.1 if abs(gx) < 12 else 1.6  # closer together by the road
+        off = abs(x - road_x(y)) - PATH_W / 2
+        if off < 0.15 or v.blocked(x, y):  # in the hamlet, round its houses, gardens, square and stalls
+            continue
+        if any((x - qx) ** 2 + (y - qy) ** 2 < 4.5 ** 2 for qx, qy in SIGN_SPOTS):
+            continue  # nothing grows through a sign
+        if meadow.random() > 0.98 - 0.7 * min(off / 30, 1.0):
+            continue
+        k = meadow.random()
+        if k < 0.55:
+            trees.append(place(GRASS, x, y, meadow.uniform(0.3, 0.7), "grass", rng=meadow))
+        elif k < 0.97:
+            drift = fbm(x / 3.5, y / 3.5, 41.0)  # small drifts, mixed in view; the noise sits near 0, so split there
+            kind = FLOWERS[0 if drift < -0.1 else 1 if drift < 0.1 else 2]
+            trees.append(place([kind], x, y, meadow.uniform(0.28, 0.45), "flowers", rng=meadow))
+        else:
+            rocks.append(place(STONES, x, y, meadow.uniform(0.12, 0.3), "rocks", rng=meadow))
+    gy += 1.6
+for pt, n, dist in ROAD_SAMPLES:
+    for _ in range(2):
+        u = meadow.uniform(-1.15, 1.15)
+        if abs(u) > 0.25 and meadow.random() < 0.5:  # not on the grassy strip
+            ob = place(STONES, pt.x + n.x * u, pt.y + n.y * u, meadow.uniform(0.05, 0.12), "pebbles", rng=meadow)
+            ob.location.z = 0.035  # on the road, not the ground under it
+            rocks.append(ob)
+    if VILLAGE[0] < pt.y < VILLAGE[1]:
+        for side in (-1, 1):
+            if meadow.random() < 0.25:
+                u = side * meadow.uniform(1.45, 1.85)
+                ob = place(STONES, pt.x + n.x * u, pt.y + n.y * u, meadow.uniform(0.25, 0.4), "rocks", rng=meadow)
+                ob.scale.z *= 0.35  # flat, laid along the verge
+                ob.location.z = 0.0
+                rocks.append(ob)
+
+
+def camp_point(x, z):
+    """A point in his camp's own frame (the site's axes, +z toward the road), in Blender's: src/about/camp.ts's
+    campSpot (157 along the road, 7.5 off its left side) and campToWorld."""
+    pts = [(x, -y) for x, y in c.read_path()]  # the site's (x, z)
+    lengths = [0.0]
+    for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
+        lengths.append(lengths[-1] + math.hypot(x1 - x0, z1 - z0))
+
+    def at(d):  # path.ts's positionAt
+        i = 1
+        while i < len(lengths) - 1 and lengths[i] < d:
+            i += 1
+        t = min(max((d - lengths[i - 1]) / (lengths[i] - lengths[i - 1]), 0.0), 1.0)
+        (x0, z0), (x1, z1) = pts[i - 1], pts[i]
+        return x0 + (x1 - x0) * t, z0 + (z1 - z0) * t
+
+    (wx, wz), (ax, az), (bx, bz) = at(157), at(154), at(160)
+    h = math.atan2(-(bx - ax), -(bz - az))
+    sx, sz, yaw = wx - math.cos(h) * 7.5, wz + math.sin(h) * 7.5, h + math.pi / 2
+    return sx + x * math.cos(yaw) + z * math.sin(yaw), -(sz - x * math.sin(yaw) + z * math.cos(yaw))
+
+
+# Nothing of the meadow grows through his camp (Eduardo, 2026-11-15): its trodden earth (tools/blender/lowpoly/camp.py's
+# EARTH, 2.4 round, a little more at its ragged rim) and the lean-to behind it. Cleared after the sowing, so every other
+# tuft keeps its place.
+clear = [(camp_point(0.5, 0.3), 2.8), (camp_point(0.4, -2.0), 2.4),  # its earth; behind it, the lean-to's ground
+         (camp_point(1.7, 2.2), 0.75), (camp_point(2.7, 1.5), 0.75), (camp_point(2.3, 2.6), 0.45)]  # shirts and ball, at its rim
+assert all(5 < abs(x - path_x(y)) < 10 for (x, y), _ in clear[:1]), "the camp should lie a few metres off the road"
+camped = {o for o in trees + rocks if any((o.location.x - x) ** 2 + (o.location.y - y) ** 2 < r ** 2
+                                          for (x, y), r in clear)}
+trees, rocks = [t for t in trees if t not in camped], [r for r in rocks if r not in camped]
+for ob in camped:
+    bpy.data.objects.remove(ob)
+
+# Mountains, after art/references/upgrade-path-{ahead,behind}.png: a real range on each side of the walk, not a row of
+# peaks. Terrain from noise in three bands that the haze (diorama/toon.ts) separates: rolling foothills, a slate middle
+# range and tall massifs behind, all crests and gullies (ridged noise, its domain warped so ridges branch and bend),
+# cut into irregular low-poly facets. Each facet is forest ground, rock or snow by its height and steepness, the snow
+# broken into streaks and patches; a conifer forest covers the foothills and lower flanks, up to a treeline.
+FOREST, ROCK_MID, ROCK_FAR, SNOW = range(4)  # material indices
+MTN_X, MTN_D, MTN_CELL = 560, 380, 4.5  # half its width, its depth from the ridge line, its grid (m)
+
+
+def ridged(x, y, z, octaves=6):
+    """Ridged multifractal, 0 to about 1: sharp crests where the noise crosses zero, and gullies between them."""
+    v, a, f, w = 0.0, 0.55, 1.0, 1.0
+    for i in range(octaves):
+        n = (1 - abs(noise.noise(Vector((x * f, y * f, z + i * 5.3))))) ** 2 * w
+        w = min(max(n * 1.8, 0.0), 1.0)
+        v += n * a
+        a, f = a * 0.5, f * 2.1
+    return v
+
+
+def bump(d, at, width):
+    return math.exp(-((d - at) / width) ** 2)
+
+
+# Per side: the middle range and the high one (how deep, how wide a band, how tall), and the massifs along x that
+# lift the high range: (centre x, width, lift). Behind, one big massif stands over the church, as in the reference;
+# ahead, the range is closer and bigger, as in the other, and rises as he walks toward it.
+RANGES = {
+    1: ((120, 50, 60), (260, 95, 80), [(-260, 160, 0.9), (60, 140, 1.0), (330, 170, 0.85)]),
+    -1: ((130, 55, 62), (320, 110, 100), [(-30, 170, 1.0), (-330, 150, 0.65), (280, 160, 0.75)]),
+}
+
+
+def mountain_z(x, d, side, seed):
+    """The range's height at x and depth d past its ridge line."""
+    (m_at, m_w, m_h), (h_at, h_w, h_h), massifs = RANGES[side]
+    wx = x + 45 * fbm(x / 210, d / 210, seed + 11)  # warped, so the ridges branch and bend
+    wd = d + 35 * fbm(x / 210 + 5.0, d / 210, seed + 12)
+    lift = 0.45 + sum(a * math.exp(-((x - cx) / w) ** 2) for cx, w, a in massifs)
+    foot = (0.55 + 0.45 * fbm(x / 80, d / 80, seed)) * 24 * min(max((d + 15) / 40, 0.0), 1.0) - 4
+    mid = bump(d, m_at, m_w) * ridged(wx / 140, wd / 140, seed + 1) ** 1.2 * m_h * (0.7 + 0.3 * lift)
+    high = bump(d, h_at, h_w) * ridged(wx / 210, wd / 210, seed + 2) ** 1.3 * h_h * lift
+    return max(foot, mid, high)
+
+
+verts, faces, mats = [], [], []
+for side, line, seed in ((1, Y1 + 10, 1.0), (-1, Y_BACK - 10, 21.0)):  # ahead of the walk, and behind its start
+    jitter = random.Random(int(seed))
+    cols, rows = int(2 * MTN_X / MTN_CELL) + 1, int(MTN_D / MTN_CELL) + 1
+    k0 = len(verts)
+    for j in range(rows):
+        for i in range(cols):
+            x = -MTN_X + i * MTN_CELL + jitter.uniform(-0.35, 0.35) * MTN_CELL
+            d = -15 + j * MTN_CELL + (jitter.uniform(-0.35, 0.35) * MTN_CELL if 0 < j < rows - 1 else 0)
+            verts.append((x, line + side * d, mountain_z(x, d, side, seed)))
+    for j in range(rows - 1):
+        for i in range(cols - 1):
+            a, b = k0 + j * cols + i, k0 + (j + 1) * cols + i
+            quad = [(a, a + 1, b + 1), (a, b + 1, b)] if side > 0 else [(a, b + 1, a + 1), (a, b, b + 1)]
+            faces.extend(quad)  # facing up either way
+            mats.extend([0, 0])
+mountains = c.mesh("mountains", verts, faces, [M["ridge_near"], M["ridge_mid"], M["ridge_far"], M["snow"]], mats)
+# Irregular facets, as low-poly art cuts them: the grid collapsed where the land is plain, kept where it breaks.
+mod = mountains.modifiers.new("facets", "DECIMATE")
+mod.ratio, mod.use_collapse_triangulate = 0.4, True
+bpy.context.view_layer.objects.active = mountains
+bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+def depth_of(y):
+    return (y - (Y1 + 10)) if y > 0 else ((Y_BACK - 10) - y)
+
+
+woods = []  # forest faces, for the conifers
+for poly in mountains.data.polygons:
+    cx, cy, cz = poly.center
+    d, up = depth_of(cy), poly.normal.z
+    snowline = 70 + 15 * fbm(cx / 120, cy / 120, 5.0)
+    # Snow where it's high, more where the slope eases, broken by rock ribs into broad fields (finer noise speckled it).
+    snowy = (cz - snowline) / 28 + (up - 0.65) * 1.2 + fbm(cx / 45, cy / 45, 13.0) * 0.5
+    treeline = 42 + 12 * fbm(cx / 70, cy / 70, 7.0)
+    if snowy > 0:
+        poly.material_index = SNOW
+    elif cz < treeline and up > 0.55:
+        poly.material_index = FOREST
+        woods.append(poly.index)
+    else:
+        mid_at, high_at = RANGES[1 if cy > 0 else -1][0][0], RANGES[1 if cy > 0 else -1][1][0]
+        poly.material_index = ROCK_MID if d < (mid_at + high_at) / 2 else ROCK_FAR
+# Light comes from the web's sun, smoothly per facet (diorama/toon.ts), so no baked tone: one shared colour lets the
+# facets share their corners in the file (a random tone per facet split them, 3.7 MB).
+c.tone(mountains, fixed=lambda poly: 1.0)
+
+# The conifer forest: a six-sided cone, toned darker than the ground it stands on, scattered over the forest faces about
+# one to every 28 m², small, so it reads as a carpet of trees at that distance, and drawn as GPU instances. On the foothills' material, so the mountains' haze takes it too.
+cone = c.mesh("conifer", [(0, 0, 1)] + [(0.34 * math.cos(k * math.tau / 6), 0.34 * math.sin(k * math.tau / 6), 0)
+                                         for k in range(6)], [(0, 1 + k, 1 + (k + 1) % 6) for k in range(6)],
+              [M["ridge_near"]])
+c.tone(cone, fixed=lambda poly: 0.55 + 0.08 * (poly.index % 3))
+cone.hide_render = True
+bpy.context.scene.collection.objects.unlink(cone)
+pines = bpy.data.objects.new("mountain_forest", None)
+bpy.context.scene.collection.objects.link(pines)
+grow = random.Random(17)
+mv = mountains.data.vertices
+for i in woods:
+    poly = mountains.data.polygons[i]
+    if poly.normal.z < 0.7:
+        continue  # not on the steep faces: they'd stand out in the air
+    a, b, c3 = (mv[v].co for v in poly.vertices[:3])
+    for _ in range(int(poly.area / 28 + grow.random())):
+        u, v = grow.random(), grow.random()
+        if u + v > 1:
+            u, v = 1 - u, 1 - v
+        at = a + (b - a) * u + (c3 - a) * v
+        ob = cone.copy()  # shares the cone's mesh
+        ob.hide_render = False
+        bpy.context.scene.collection.objects.link(ob)
+        ob.parent = pines
+        h = grow.uniform(5, 8)
+        ob.location = (at.x, at.y, at.z - 0.6)
+        ob.scale = (h, h, h)
+print("MOUNTAINS", len(mountains.data.polygons), "facets,", len(pines.children), "conifers", flush=True)
 
 # Drawn unlit with baked tones: normals and UVs would only add weight.
 c.export(c.out_path(), export_normals=False, export_texcoords=False, export_gpu_instances=True)

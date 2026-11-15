@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, DataTexture, LinearFilter, Mesh, MeshBasicMaterial, MeshToonMaterial, NearestFilter, RedFormat,
-  SphereGeometry, Vector3, type BufferGeometry, type MeshToonMaterialParameters, type Object3D, type SkinnedMesh,
+  DataTexture, LinearFilter, Mesh, MeshToonMaterial, NearestFilter, RedFormat, Vector3, type BufferGeometry,
+  type MeshToonMaterialParameters, type Object3D, type SkinnedMesh,
 } from "three";
 import { SLOTS, type Slot } from "../lowpoly/daylight";
 
@@ -50,6 +50,38 @@ function flutter(material: MeshToonMaterial) {
   };
 }
 
+// The mountains' own haze, in place of the scene's fog, which fades everything to the horizon's colour by 260 and
+// washed the ridges (250 to 430 away) into flat cut-outs. Thick at each ridge's foot, so it stands clear of the ridge
+// behind; thinning up its flanks (to a height that grows with distance, as the farther ridges are taller); and a veil
+// that thickens with distance over the whole of it.
+const MOUNTAIN = (slot: Slot) => slot.startsWith("ridge") || slot === "snow";
+// The mountains are lit smoothly, not in the scene's three bands: each facet keeps its own shade, as in the reference
+// (art/references/upgrade-path-*.png), where three bands merged neighbouring facets into flat patches.
+const RAMP = new DataTexture(new Uint8Array([95, 150, 210, 255]), 4, 1, RedFormat);
+RAMP.minFilter = RAMP.magFilter = LinearFilter;
+RAMP.needsUpdate = true;
+function haze(material: MeshToonMaterial) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = `varying float vHazeY;\n${shader.vertexShader}`.replace(
+      "#include <fog_vertex>",
+      `#include <fog_vertex>
+      #ifdef USE_INSTANCING
+        vHazeY = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).y; // the conifers on their flanks
+      #else
+        vHazeY = (modelMatrix * vec4(transformed, 1.0)).y;
+      #endif`,
+    );
+    shader.fragmentShader = `varying float vHazeY;\n${shader.fragmentShader}`.replace(
+      "#include <fog_fragment>",
+      `#ifdef USE_FOG
+        float foot = 1.0 - smoothstep(-8.0, vFogDepth * 0.06, vHazeY);
+        float veil = smoothstep(200.0, 560.0, vFogDepth) * 0.38;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, veil + (1.0 - veil) * foot * 0.85);
+      #endif`,
+    );
+  };
+}
+
 // The signs' lettering and Deloitte's green dot: painted, not lit from within, but their shade stays light, so a sign
 // facing away from the sun still reads.
 const LETTERING = new DataTexture(new Uint8Array([185, 225, 255]), 3, 1, RedFormat);
@@ -76,10 +108,14 @@ export function toonScene(root: Object3D): Map<Slot, MeshToonMaterial> {
       if (!reuse && PAINTED.includes(name)) material.gradientMap = LETTERING;
       if (!reuse && name === "tree") sway(material);
       if (!reuse && (name === "flag_blue" || name === "flag_yellow")) flutter(material);
+      if (!reuse && MOUNTAIN(name)) {
+        haze(material);
+        material.gradientMap = RAMP;
+      }
       bySlot.set(name, material);
     }
     m.material = bySlot.get(name)!;
-    m.castShadow = name !== "cloud" && !name.startsWith("ridge");
+    m.castShadow = !MOUNTAIN(name);
     m.receiveShadow = true;
   });
   return bySlot;
@@ -109,8 +145,8 @@ function smooth(g: BufferGeometry) {
   }
 }
 
-/** The walker in his own flat colours, softly shaded and casting his shadow. The baked two-tone patchwork (vertex
- * colours, for the unlit classic walk) is left out: the light does that job here. */
+/** The walker in his own colours (the texture baked from his Tripo model, eyes and brows included), softly shaded
+ * and casting his shadow. */
 export function toonFigure(root: Object3D): void {
   const meshes: SkinnedMesh[] = [];
   root.traverse((o) => {
@@ -122,52 +158,8 @@ export function toonFigure(root: Object3D): void {
     const current = m.material as MeshToonMaterial;
     if (current.userData.figure) continue; // done on an earlier run (React runs this twice in development)
     smooth(m.geometry);
-    m.material = new MeshToonMaterial({ name: current.name, color: current.color, gradientMap: SOFT });
+    const { name, color, map } = current;
+    m.material = new MeshToonMaterial({ name, color, map, gradientMap: SOFT });
     m.material.userData.figure = true;
-  }
-}
-
-const EYE = new MeshBasicMaterial({ color: "#1a1214" });
-const BROW = new MeshBasicMaterial({ color: "#2a1c16" });
-
-/** Eyes and brows: the model has none (too small for its mesh, tools/blender/lowpoly/walker.py), which left a blank
- * face. Placed by measuring the face in the rest pose, while he stands at the origin facing −Z, and carried by the
- * head bone from then on. */
-export function addFace(root: Object3D, head: Object3D): void {
-  if (head.userData.face) return;
-  head.userData.face = true;
-  root.updateMatrixWorld(true);
-  const skin: Vector3[] = [];
-  root.traverse((o) => {
-    const m = o as SkinnedMesh;
-    if (!m.isSkinnedMesh || (m.material as MeshToonMaterial).name !== "skin") return;
-    const pos = m.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      skin.push(m.applyBoneTransform(i, new Vector3().fromBufferAttribute(pos, i)).applyMatrix4(m.matrixWorld));
-    }
-  });
-  const top = Math.max(...skin.map((v) => v.y));
-  const face = skin.filter((v) => v.y > top - 0.7 && Math.abs(v.x) < 0.15);
-  if (face.length === 0) return;
-  const front = Math.min(...face.map((v) => v.z));
-  const frontal = face.filter((v) => v.z < front + 0.06);
-  const yTop = Math.max(...frontal.map((v) => v.y));
-  const yBot = Math.min(...frontal.map((v) => v.y));
-  const eyeY = yBot + 0.58 * (yTop - yBot);
-  const row = skin.filter((v) => Math.abs(v.y - eyeY) < 0.03 && v.z < front + 0.1);
-  const half = (Math.max(...row.map((v) => v.x)) - Math.min(...row.map((v) => v.x))) / 2;
-  const r = half * 0.17;
-  for (const side of [-1, 1]) {
-    const x = side * half * 0.46;
-    const near = skin.filter((v) => Math.abs(v.x - x) < 0.03 && Math.abs(v.y - eyeY) < 0.03);
-    const z = near.length ? Math.min(...near.map((v) => v.z)) : front;
-    const eye = new Mesh(new SphereGeometry(r, 12, 8), EYE);
-    eye.position.set(x, eyeY, z + r * 0.35); // half sunk into the face
-    eye.scale.set(1, 1.25, 0.6);
-    const brow = new Mesh(new BoxGeometry(r * 2.4, r * 0.8, r * 0.8), BROW);
-    brow.position.set(x, eyeY + r * 2.1, z + r * 0.15);
-    brow.rotation.z = side * -0.12;
-    head.attach(eye);
-    head.attach(brow);
   }
 }

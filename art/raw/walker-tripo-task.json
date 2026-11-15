@@ -1,0 +1,45 @@
+{
+  "type": "multiview_to_model",
+  "status": "success",
+  "progress": 100,
+  "input": {
+    "pbr": true,
+    "files": [
+      {
+        "object": {
+          "key": "tcli_514ddecd661d40008b6551bd2d629502/20261113/67d79f7f-5c91-44f2-8f30-55f8736f10bc/file.png",
+          "bucket": "tripo-data"
+        }
+      },
+      null,
+      {
+        "object": {
+          "key": "tcli_514ddecd661d40008b6551bd2d629502/20261113/7017a1c1-44e7-4bc4-b3a3-f312d06a4c0a/file.png",
+          "bucket": "tripo-data"
+        }
+      },
+      {
+        "object": {
+          "key": "tcli_514ddecd661d40008b6551bd2d629502/20261113/b6d1b8fc-e7aa-44cc-98f0-079f40009325/file.png",
+          "bucket": "tripo-data"
+        }
+      }
+    ],
+    "delight": true,
+    "texture": true,
+    "export_uv": true,
+    "face_limit": 100000,
+    "model_version": "v3.1-20260211",
+    "texture_quality": "detailed",
+    "texture_version": "v3.5-20260815",
+    "geometry_quality": "standard"
+  },
+  "output": {
+    "model_url": "https://openapi-dl.data.tripo3d.com/tcli_514ddecd661d40008b6551bd2d629502/20261113/9c01beec-447f-4162-aa91-2467f8305cee/tripo_pbr_model_9c01beec-447f-4162-aa91-2467f8305cee.glb?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9vcGVuYXBpLWRsLmRhdGEudHJpcG8zZC5jb20vdGNsaV81MTRkZGVjZDY2MWQ0MDAwOGI2NTUxYmQyZDYyOTUwMi8yMDI2MTExMy85YzAxYmVlYy00NDdmLTQxNjItYWE5MS0yNDY3ZjgzMDVjZWUvdHJpcG9fcGJyX21vZGVsXzljMDFiZWVjLTQ0N2YtNDE2Mi1hYTkxLTI0NjdmODMwNWNlZS5nbGIiLCJDb25kaXRpb24iOnsiRGF0ZUxlc3NUaGFuIjp7IkFXUzpFcG9jaFRpbWUiOjE3OTQ2NTUzNzB9fX1dfQ__&Signature=MjmNauGaxpWWRbVfBQ2C6ZK0e7vsrS2NEgtG9Hy8Dfj8-cjqpzyIG84lrbUMfbjdQ8XP3xKxtPKA3jGsEcytM4vyUgnaboLsIb1nZn2n4hNeMERcJ3IbXTfts2UoyVhntW2cqNoYEdPqeHRGUvCyTjNLaDMWRIVGrJgfnJOshqO-jKqIx1qbNvygnlnBY9msyfp4iVu9PUomD5dtK7iNi2onk1m-We4Gcu6Pf3rf33wgazM02F3NOtR-rEdRx7Gu88DpH-wn-8mjYsqhIVLE9rS3NwOjRAdOhcIkj8vGZ4lkPPj4r5WqMJiXVpgUbtT~yevOEq4glP0HK-gwG7tUcg__&Key-Pair-Id=K1676C64NMVM2J",
+    "rendered_image_url": "https://openapi-dl.data.tripo3d.com/tcli_514ddecd661d40008b6551bd2d629502/20261113/9c01beec-447f-4162-aa91-2467f8305cee/legacy_mesh.webp?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9vcGVuYXBpLWRsLmRhdGEudHJpcG8zZC5jb20vdGNsaV81MTRkZGVjZDY2MWQ0MDAwOGI2NTUxYmQyZDYyOTUwMi8yMDI2MTExMy85YzAxYmVlYy00NDdmLTQxNjItYWE5MS0yNDY3ZjgzMDVjZWUvbGVnYWN5X21lc2gud2VicCIsIkNvbmRpdGlvbiI6eyJEYXRlTGVzc1RoYW4iOnsiQVdTOkVwb2NoVGltZSI6MTc5NDY1NTM3MH19fV19&Signature=NSn78fVgDJSlv3dYjJ4-cHHx55RczoifbkyLARPna1afUvzPtx84ieMf9f~mypM98N7Q2LafOF1ybn5f0lqeFa8zj4sFUJZARKi0juT0G5sO0NjvvPpwin2dqHWBwWzxn~-FjuOdTl0grlCFYrzCpbnKEdB1DkwBjGmx6-G5TLtHZPEva6ks~HGwhwO8lCV6ts4RGmgHl-c-U3GOoqthsJtMZXn-7IMrYbAPqGqv3w8-FG0eRnmikWYj7g75lZCzbkP5a~pAlP5v4sroMXPSYJKhhpNMThhrXmTtrJjJpujaQORQPaGReAUicuNKNPpwLoHoof480dgQZQ~v511bNQ__&Key-Pair-Id=K1676C64NMVM2J"
+  },
+  "task_id": "9c01beec-447f-4162-aa91-2467f8305cee",
+  "created_at": "2026-11-13T11:21:11.532524Z",
+  "completed_at": "2026-11-13T11:22:46.602656Z",
+  "credits_consumed": 40.0
+}

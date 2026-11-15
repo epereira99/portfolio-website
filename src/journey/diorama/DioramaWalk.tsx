@@ -6,9 +6,9 @@ import { PointMaterial, Sparkles, useAnimations, useGLTF } from "@react-three/dr
 import { Bloom, EffectComposer, Noise, TiltShift2, Vignette } from "@react-three/postprocessing";
 import { BlendFunction } from "postprocessing";
 import {
-  BackSide, BufferAttribute, Color, Quaternion, Vector3,
+  BackSide, BufferAttribute, Color, IcosahedronGeometry, Quaternion, Vector3,
   type DirectionalLight, type Fog, type Group, type HemisphereLight, type Mesh, type Object3D, type PerspectiveCamera,
-  type Points,
+  type Material, type MeshToonMaterial, type Points,
 } from "three";
 import { getScreens } from "../progress";
 import { DAY, daylightAt } from "../lowpoly/daylight";
@@ -16,7 +16,7 @@ import { distanceAt, pointAt } from "../lowpoly/path";
 import { Quiet } from "../lowpoly/Quiet";
 import { nextPosition, walkTime } from "../lowpoly/rig";
 import { RIGS, place, shotAt, sunAt, turnTo, weatherAt, type Rig, type Weather } from "./shots";
-import { addFace, toonFigure, toonScene, wind } from "./toon";
+import { toonFigure, toonScene, wind } from "./toon";
 import { Camp } from "@/about/Campfire";
 import { campCamera, campSpot, campToWorld, campView } from "@/about/camp";
 import { TOTAL_SCREENS } from "../timeline";
@@ -24,12 +24,46 @@ import styles from "./DioramaWalk.module.css";
 
 const SCENE_URL = "/models/walk-scene.glb";
 const WALKER_URL = "/models/walker.glb";
+// He walks on the road, which lies 6 cm above the ground (tools/blender/lowpoly/scene.py), and his heel dips 1.3 cm
+// below his soles as it lands: at 0 his shoes sank half into it.
+const ON_ROAD = 0.075;
 
-// The classic walk's sky (lowpoly/LowpolyWalk.tsx): a three-stop gradient on a sphere around the camera.
+// The sky on a sphere round the camera: the classic walk's three-stop gradient (lowpoly/LowpolyWalk.tsx), a warm glow
+// round the sun, soft streaks of cloud painted on a ceiling high above (lit on the sun's side, drifting slowly), and
+// stars that come out at the top of the sky once the sun is low.
 const SKY_VERTEX = `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const SKY_FRAGMENT = `uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; varying vec3 vDir;
-void main() { float h = max(vDir.y, 0.0);
+const SKY_FRAGMENT = `uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 cloud;
+uniform float stars; uniform float time; varying vec3 vDir;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
+  return v;
+}
+void main() {
+  vec3 d = normalize(vDir);
+  float h = max(d.y, 0.0);
   vec3 c = h < 0.12 ? mix(horizon, mid, h / 0.12) : mix(mid, top, smoothstep(0.12, 0.6, h));
+  float toSun = max(dot(d, sunDir), 0.0);
+  c += vec3(1.0, 0.82, 0.6) * (pow(toSun, 6.0) * 0.22 + pow(toSun, 60.0) * 0.45);
+  // The clouds: a noise field on a flat ceiling seen in perspective, stretched along x into streaks.
+  vec2 p = d.xz / (d.y + 0.15);
+  float n = fbm(vec2(p.x * 0.9 + time * 0.012, p.y * 3.0));
+  float cover = smoothstep(0.44, 0.64, n) * smoothstep(0.02, 0.1, d.y) * (1.0 - smoothstep(0.5, 0.85, d.y));
+  vec2 across = normalize(d.xz + 1e-4), acrossSun = normalize(sunDir.xz + 1e-4);
+  float lit = pow(max(dot(across, acrossSun), 0.0), 2.0) * 0.7 + smoothstep(0.58, 0.8, n) * 0.3;
+  vec3 cc = mix(cloud * 0.8, mix(cloud, vec3(1.0, 0.93, 0.82), 0.35), lit);
+  c = mix(c, cc, cover * 0.85);
+  // The stars: one in a few dozen cells of a grid on the same ceiling, set off-centre in its cell.
+  vec2 g = d.xz / (d.y + 0.35) * 90.0, cell = floor(g);
+  vec2 at = vec2(hash(cell + 1.3), hash(cell + 7.1)) * 0.6 + 0.2;
+  float star = step(0.975, hash(cell)) * (1.0 - smoothstep(0.03, 0.09, length(fract(g) - at)));
+  c += vec3(star * (0.5 + 0.5 * hash(cell + 3.7)) * stars * smoothstep(0.2, 0.55, d.y) * (1.0 - cover));
   gl_FragColor = vec4(c, 1.0);
 #include <colorspace_fragment>
 }`;
@@ -83,13 +117,18 @@ function World({ look }: { look: React.RefObject<Look> }) {
   const anchor = useRef("");
   const gaze = useRef(new Quaternion());
   const reduced = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
-  const uniforms = useMemo(() => ({ top: { value: new Color() }, mid: { value: new Color() }, horizon: { value: new Color() } }), []);
+  const uniforms = useMemo(
+    () => ({
+      top: { value: new Color() }, mid: { value: new Color() }, horizon: { value: new Color() },
+      sunDir: { value: new Vector3(0, 1, 0) }, cloud: { value: new Color() }, stars: { value: 0 }, time: { value: 0 },
+    }),
+    [],
+  );
   const slots = useMemo(() => toonScene(land.scene), [land.scene]);
   const bones = useMemo(() => {
     toonFigure(walker.scene);
     const neck = walker.scene.getObjectByName("mixamorigNeck");
     const head = walker.scene.getObjectByName("mixamorigHead");
-    if (head) addFace(walker.scene, head);
     return neck && head ? { neck: turned(neck), head: turned(head) } : null;
   }, [walker.scene]);
   const white = useMemo(() => new Color("#ffffff"), []);
@@ -114,7 +153,7 @@ function World({ look }: { look: React.RefObject<Look> }) {
   }, []);
 
   // eslint-disable-next-line react-hooks/immutability -- scrubs three.js state every frame, not React state
-  useFrame(({ camera, size }, delta) => {
+  useFrame(({ camera, size, clock }, delta) => {
     const dt = Math.min(delta, 0.1);
     const prev = shown.current;
     const p = (shown.current = nextPosition(shown.current, getScreens(), reduced));
@@ -123,7 +162,7 @@ function World({ look }: { look: React.RefObject<Look> }) {
     // air, which follow this group, move to the camp.
     const camping = campView.shown;
     him.current!.visible = !camping;
-    him.current!.position.set(camping ? spot.x : w.x, 0, camping ? spot.z : w.z);
+    him.current!.position.set(camping ? spot.x : w.x, camping ? 0 : ON_ROAD, camping ? spot.z : w.z);
     him.current!.rotation.y = w.heading;
     const walk = actions.Walk;
     // eslint-disable-next-line react-hooks/immutability -- three.js state, not React state
@@ -164,6 +203,12 @@ function World({ look }: { look: React.RefObject<Look> }) {
     for (const [slot, material] of slots) material.color.set(d.palette[slot]);
     fog.current!.color.set(d.skyHorizon);
     const toSun = sunAt(lit);
+    uniforms.sunDir.value.set(...toSun);
+    uniforms.cloud.value.set(d.palette.cloud);
+    // Stars once the sun is low: none at Stockholm's 15°, all by the sunset's 11°.
+    // eslint-disable-next-line react-hooks/immutability -- three.js state, not React state
+    uniforms.stars.value = Math.min(Math.max((0.26 - toSun[1]) / 0.07, 0), 1);
+    uniforms.time.value = clock.elapsedTime;
     const c = him.current!.position;
     sun.current!.position.set(c.x + toSun[0] * 60, toSun[1] * 60, c.z + toSun[2] * 60);
     sun.current!.color.set(d.skyHorizon).lerp(white, Math.min(toSun[1] * 1.6, 0.85));
@@ -208,7 +253,9 @@ function World({ look }: { look: React.RefObject<Look> }) {
 
   return (
     <>
-      <fog ref={fog} attach="fog" args={["#ffffff", 40, 260]} />
+      {/* No fog on the land: it starts past the world's far edge. It stays for the mountains' own haze (toon.ts),
+          which reads its colour and the distance from it. */}
+      <fog ref={fog} attach="fog" args={["#ffffff", 5000, 6000]} />
       <hemisphereLight ref={hemi} intensity={1.5} />
       <directionalLight
         ref={sun}
@@ -233,7 +280,42 @@ function World({ look }: { look: React.RefObject<Look> }) {
       </group>
       <Camp />
       {!reduced && <Air him={him} />}
+      {!reduced && <Smoke land={land.scene} />}
     </>
+  );
+}
+
+const PUFFS = 5; // a chimney's smoke at any moment
+const RISE = 6; // seconds a puff takes to rise and thin out
+
+/** Smoke from some of the hamlet's chimneys (the smoke_* points Blender leaves on their tops, tools/blender/lowpoly):
+ * soft puffs that rise, swell and thin out, drifting a little downwind. */
+function Smoke({ land }: { land: Object3D }) {
+  const tops = useMemo(() => {
+    const out: Vector3[] = [];
+    land.traverse((o) => {
+      if (o.name.startsWith("smoke_")) out.push(o.getWorldPosition(new Vector3()));
+    });
+    return out;
+  }, [land]);
+  const shape = useMemo(() => new IcosahedronGeometry(1, 0), []);
+  const puffs = useRef<Mesh[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    puffs.current.forEach((m, i) => {
+      const top = tops[Math.floor(i / PUFFS)];
+      const p = (t / RISE + (i % PUFFS) / PUFFS + Math.floor(i / PUFFS) * 0.37) % 1; // its way up, 0 to 1
+      m.position.set(top.x + p * 1.1 + Math.sin(t * 0.8 + i) * 0.06, top.y + p * 2.8, top.z - p * 0.4);
+      m.scale.setScalar(0.16 + p * 0.5);
+      (m.material as MeshToonMaterial).opacity = 0.55 * Math.min(1, p * 5) * (1 - p);
+    });
+  });
+  return tops.flatMap((_, k) =>
+    Array.from({ length: PUFFS }, (_, j) => (
+      <mesh key={`${k}.${j}`} geometry={shape} ref={(m) => void (m && (puffs.current[k * PUFFS + j] = m))}>
+        <meshToonMaterial color="#ece6e2" transparent depthWrite={false} />
+      </mesh>
+    )),
   );
 }
 
@@ -278,20 +360,55 @@ function Drift({ kind, count, color, size, fall, shown }: DriftProps) {
   );
 }
 
+const FLIES = 45;
+
 function Air({ him }: { him: React.RefObject<Group | null> }) {
   const group = useRef<Group>(null);
   const fireflies = useRef<Points>(null);
   const shown = useRef<Weather>(weatherAt(getScreens()));
-  useFrame(() => {
+  const flies = useMemo(
+    // eslint-disable-next-line react-hooks/purity -- random once per mount, a scatter of fireflies
+    () => Array.from({ length: FLIES }, () => [(Math.random() - 0.5) * 18, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 18, Math.random() * 100]),
+    [],
+  );
+  useEffect(() => {
+    // drei's glow goes below zero alpha in the corners of each fly's square. A plain canvas clamps that, the composer's
+    // half-float buffer doesn't: the corners subtracted the fly's yellow from dark ground, a black box in the shade.
+    // shortcut: hooks drei's shader at three's tonemapping include; if a drei update drops it, the boxes come back.
+    const glow = fireflies.current!.material as Material;
+    const tonemap = "#include <tonemapping_fragment>";
+    glow.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader.replace(tonemap, `gl_FragColor.a = max(gl_FragColor.a, 0.0);\n${tonemap}`);
+    };
+    glow.needsUpdate = true;
+  }, []);
+  useFrame(({ clock }) => {
     shown.current = weatherAt(getScreens());
     group.current!.position.copy(him.current!.position);
-    fireflies.current!.visible = shown.current === "fireflies";
+    const f = fireflies.current!;
+    f.visible = shown.current === "fireflies";
+    if (!f.visible) return;
+    // Each fly drifts on sines at incommensurate rates, so it never retraces a loop.
+    const t = clock.elapsedTime;
+    const pos = f.geometry.attributes.position;
+    for (let i = 0; i < FLIES; i++) {
+      const [x, y, z, p] = flies[i];
+      pos.setXYZ(
+        i,
+        x + Math.sin(t * 0.13 + p) * 2.5 + Math.sin(t * 0.31 + p * 2.3) * 1.2,
+        y + Math.sin(t * 0.23 + p * 1.7) * 0.6 + Math.sin(t * 0.57 + p * 0.9) * 0.25,
+        z + Math.cos(t * 0.11 + p * 3.1) * 2.5 + Math.cos(t * 0.37 + p * 0.7) * 1.2,
+      );
+    }
+    pos.needsUpdate = true;
   });
   return (
     <group ref={group}>
       <Drift kind="pollen" count={260} color="#fff3c4" size={0.09} fall={0.15} shown={shown} />
       <Drift kind="snow" count={900} color="#ffffff" size={0.06} fall={1.1} shown={shown} />
-      <Sparkles ref={fireflies} count={45} scale={[18, 3, 18]} position-y={1.4} size={5} speed={0.5} color="#f2ff9e" noise={1} />
+      {/* Sparkles' own wobble is off: it circles each point at a phase of its world x × noise × 100, so a fly
+          drifting (or following him down the road) spun several loops a second. */}
+      <Sparkles ref={fireflies} count={FLIES} scale={[18, 3, 18]} position-y={1.4} size={5} speed={0} noise={0} color="#f2ff9e" />
     </group>
   );
 }

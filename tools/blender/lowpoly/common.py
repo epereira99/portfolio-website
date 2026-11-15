@@ -85,6 +85,16 @@ def join(objs, name):
     return ob
 
 
+def bevel(ob, width):
+    """Cut a single-segment bevel on hard edges, applied, so the toon light catches a thin highlight on each edge
+    instead of meeting a razor-sharp box corner. Run it before tone(), which bakes per face."""
+    mod = ob.modifiers.new("bevel", "BEVEL")
+    mod.width, mod.segments, mod.limit_method = width, 1, "ANGLE"
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    return ob
+
+
 LIGHT = (-0.61, -0.2, 0.76)  # from the upper left, toward the camera: lit faces on the left, like the mockup
 
 

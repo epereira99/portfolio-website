@@ -1,0 +1,27 @@
+{
+  "type": "text_to_model",
+  "status": "success",
+  "progress": 100,
+  "input": {
+    "pbr": false,
+    "prompt": "A stylized low-poly 3D camping lean-to tarp shelter, a game asset, a single isolated object. A large rectangular sheet of worn dark brown canvas, about 3 m wide and 3 m deep, tied along its front edge to a sagging ridge rope stretched between two wooden posts: a tall crooked branch pole on the left, about 2.8 m, forked at its top, and a shorter forked branch post on the right, about 1.9 m. The canvas slopes from the ridge rope down and back to the ground, where its back edge is pegged down with wooden stakes. Its two sides are open. Guy ropes run from the tops of both posts down to wooden pegs. The canvas has soft folds and sag, stitched hems along its edges, two sewn-on patches and metal grommets at its corners. Hand-painted stylized look, chunky shapes with soft bevels, warm natural colours.",
+    "texture": true,
+    "auto_size": true,
+    "export_uv": true,
+    "model_version": "v3.1-20260211",
+    "negative_prompt": "people, character, animals, ground plane, floor, base, platform, campfire, furniture, text, photorealistic",
+    "texture_quality": "detailed",
+    "texture_version": "v3.5-20260815",
+    "geometry_quality": "standard",
+    "texture_alignment": "geometry"
+  },
+  "output": {
+    "model_url": "https://openapi-dl.data.tripo3d.com/tcli_514ddecd661d40008b6551bd2d629502/20261115/74f08ecc-66e5-45b4-9e94-832c4107a12c/tripo_model_74f08ecc-66e5-45b4-9e94-832c4107a12c.glb?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9vcGVuYXBpLWRsLmRhdGEudHJpcG8zZC5jb20vdGNsaV81MTRkZGVjZDY2MWQ0MDAwOGI2NTUxYmQyZDYyOTUwMi8yMDI2MTExNS83NGYwOGVjYy02NmU1LTQ1YjQtOWU5NC04MzJjNDEwN2ExMmMvdHJpcG9fbW9kZWxfNzRmMDhlY2MtNjZlNS00NWI0LTllOTQtODMyYzQxMDdhMTJjLmdsYiIsIkNvbmRpdGlvbiI6eyJEYXRlTGVzc1RoYW4iOnsiQVdTOkVwb2NoVGltZSI6MTc5NDg0ODc0OH19fV19&Signature=mhUIZN7o2nwrN77fft0j-CWFItIrVRkjnaQbiScYRdUEWiDeMRxZZ-ysG0nfDEM7RWsWdRqio5QfsR-y~azBOz61o~dojui43JXC1ca-s18yxyWd2ewbGOQ3fZaeFQQJ-Hip-557DUo~O4LeYc2tdM7RTuxN3ala-LlKHr7oVplXJux91z4pwSnM~9ggF4XBavlgpwJzxs6qUtd0L3KW2VWFUkHb0RjuHGPKhE4F5MPvT8imJ~kdC1Uu4gJDsiSblLYA5u-iOcX8XmFewESC25HDkzYoFUpUvf8n-0PWkoB~Fu9XEwv2RtUjR0nHBUMC5xW22k5sIF0Md~8i0HDSJA__&Key-Pair-Id=K1676C64NMVM2J",
+    "rendered_image_url": "https://openapi-dl.data.tripo3d.com/tcli_514ddecd661d40008b6551bd2d629502/20261115/74f08ecc-66e5-45b4-9e94-832c4107a12c/legacy_mesh.webp?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9vcGVuYXBpLWRsLmRhdGEudHJpcG8zZC5jb20vdGNsaV81MTRkZGVjZDY2MWQ0MDAwOGI2NTUxYmQyZDYyOTUwMi8yMDI2MTExNS83NGYwOGVjYy02NmU1LTQ1YjQtOWU5NC04MzJjNDEwN2ExMmMvbGVnYWN5X21lc2gud2VicCIsIkNvbmRpdGlvbiI6eyJEYXRlTGVzc1RoYW4iOnsiQVdTOkVwb2NoVGltZSI6MTc5NDg0ODc0OH19fV19&Signature=SkiAmDJtpmeFkyjNh3UvTSjCzK~QHpZQuQOjKOfX4vs7wOVbOUT2QELe8KL1gk-xBT4tr7-FuvumFaMVWAMDl~j3X0A3KcQ-pyFJ4N69xF~6H9-ZJIfOJc6KYjjLogIrujwtQ9R9w1JcnUUraODAt-Sw2uwBHPuNqTY93wF9fsfuP8DqpvAXm5YaL28qe0de-rOzXRMYxSlqffelGUV2zFivjvRkeuXMRyC9CJshjT3gXc5Ut88uqNxv2P2BBVXo~cdFLfu82eNeBPVdLcnF~pUyWniprxPCyqL3rYPMPscUrWbeAxgZ3tDA-CbaVCUzyhFlwbX1L2S8PZcqvm42Ng__&Key-Pair-Id=K1676C64NMVM2J",
+    "generated_image_url": "https://openapi-dl.data.tripo3d.com/tcli_514ddecd661d40008b6551bd2d629502/20261115/74f08ecc-66e5-45b4-9e94-832c4107a12c/text2image_74f08ecc-66e5-45b4-9e94-832c4107a12c.jpeg?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9vcGVuYXBpLWRsLmRhdGEudHJpcG8zZC5jb20vdGNsaV81MTRkZGVjZDY2MWQ0MDAwOGI2NTUxYmQyZDYyOTUwMi8yMDI2MTExNS83NGYwOGVjYy02NmU1LTQ1YjQtOWU5NC04MzJjNDEwN2ExMmMvdGV4dDJpbWFnZV83NGYwOGVjYy02NmU1LTQ1YjQtOWU5NC04MzJjNDEwN2ExMmMuanBlZyIsIkNvbmRpdGlvbiI6eyJEYXRlTGVzc1RoYW4iOnsiQVdTOkVwb2NoVGltZSI6MTc5NDg0ODc0OH19fV19&Signature=WTV4OY8q12Y3EKgDqsNpa2zeeAazCJVXhUi0S9DYf-OrkyoqTwij28EJRW56A-y-44a9eULwh5b4x4Qpcf4q7oGGL8VT4YYA87uC4NG71El4-8q7wnXkexTPSwS~8Kuq8rpoLFwJIhWJxt-nqDpH~Ok9o4GXgKqghpr-ddBnyKyPSVN-kLc7NAxWz1x2-SkgWLUd0FECQc~Vdm9YZZPRcjHtEQE5Hrk7uYoPUqDYHuWiGQNiyUb7kvupTXUZIsmubclUvvVzVyhvT3yEyQoj2yCzCK1oMC6RBGcbwZrzhlcduUKq-9kyTPe92VELURtNnOqMaMJ-kg2ORVlOJPTFRQ__&Key-Pair-Id=K1676C64NMVM2J"
+  },
+  "task_id": "74f08ecc-66e5-45b4-9e94-832c4107a12c",
+  "created_at": "2026-11-15T17:03:45.598971Z",
+  "completed_at": "2026-11-15T17:05:47.928377Z",
+  "credits_consumed": 30.0
+}

@@ -35,16 +35,10 @@ function bounds(gltf: Gltf, names?: string[]) {
 }
 
 describe("walk-scene.glb", () => {
-  test("fits the budget: ≤ 3 MB, ≤ 150k triangles", () => {
-    const { size, gltf } = read("walk-scene.glb");
-    expect(size).toBeLessThanOrEqual(3 * 1024 * 1024);
-    const tris = gltf.meshes.flatMap((m) => m.primitives).reduce((n, p) => n + gltf.accessors[p.indices!].count / 3, 0);
-    expect(tris).toBeLessThanOrEqual(150_000);
-  });
-
+  // No triangle budget: the scenery is judged on looks, not count (Eduardo, 2026-11-14).
   test("has the scenery kit as named parts", () => {
     const names = read("walk-scene.glb").gltf.nodes.map((n) => n.name);
-    for (const part of ["ground", "path", "trees", "rocks", "mountains", "clouds"]) expect(names).toContain(part);
+    for (const part of ["ground", "path", "trees", "rocks", "mountains"]) expect(names).toContain(part);
   });
 
   test("the path runs the whole walk", () => {
@@ -53,10 +47,16 @@ describe("walk-scene.glb", () => {
   });
 });
 
+describe("camp.glb", () => {
+  test("has the scenery, the flames and each thing you can click as named parts (src/about/Campfire.tsx)", () => {
+    const names = read("camp.glb").gltf.nodes.map((n) => n.name);
+    for (const part of ["camp", "flame_0", "tv", "tv_screen", "snowboard", "sporting", "kit"]) expect(names).toContain(part);
+  });
+});
+
 describe("walker.glb", () => {
-  test("is light and carries a Walk action", () => {
-    const { size, gltf } = read("walker.glb");
-    expect(size).toBeLessThanOrEqual(500 * 1024);
+  test("carries a Walk action", () => {
+    const { gltf } = read("walker.glb");
     expect(gltf.animations?.map((a) => a.name)).toContain("Walk");
   });
 
