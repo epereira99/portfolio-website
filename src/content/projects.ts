@@ -404,11 +404,47 @@ export const PROJECTS: Project[] = [
     ],
   },
   {
+    slug: "swedish-job-market-mcp",
+    title: "Swedish job market MCP server",
+    stage: "personal",
+    topic: "ai",
+    order: 1,
+    subtitle: "Lets AI assistants answer questions about the Swedish tech job market from real data.",
+    tags: ["Python", "MCP", "DuckDB", "Google Cloud Run", "Terraform", "GitHub Actions"],
+    color: "#1c2a3a",
+    sections: [
+      {
+        heading: "The problem",
+        body:
+          "Ask Claude or ChatGPT which skills Swedish tech employers want, and it guesses or quotes some old article. " +
+          "Arbetsförmedlingen publishes every job ad as open data, but nothing turned it into answers an assistant could use.",
+      },
+      {
+        heading: "What I built",
+        body:
+          "An MCP server, the standard way to give AI assistants tools, over 400,000+ tech job ads published since January 2016. " +
+          "Ask \"How has demand for Kubernetes in Stockholm changed?\" and the assistant gets the share of ads naming it per quarter, " +
+          "by county, role, employer, industry or seniority. " +
+          "Skills are found with the official tags plus my own dictionary of 453 skills in Swedish and English, " +
+          "and every number is a SQL query, never an AI guess. " +
+          "A weekly pipeline on GitHub Actions fetches the new ads, validates them and redeploys on Google Cloud Run, " +
+          "with all the infrastructure in Terraform. Anyone can install it from PyPI or use the hosted version.",
+      },
+      {
+        heading: "Result",
+        body:
+          "The dictionary finds 92% of skill mentions, against at most 71% for the official tags alone, measured on 1,012 ads. " +
+          "Four AI models picked the right tool for 98–100% of 40 test questions. " +
+          "And one finding: LLM and agent skills went from 0.4% of tech ads in 2023 to 8.4% in Stockholm in summer 2026.",
+      },
+    ],
+  },
+  {
     slug: "portfolio-website",
     title: "This website",
     stage: "personal",
     topic: "software",
-    order: 1,
+    order: 2,
     subtitle: "A more interesting version of my CV.",
     tags: ["Next.js", "TypeScript", "React Three Fiber", "three.js", "Blender"],
     color: "#1f3a2c",
@@ -439,7 +475,7 @@ export const PROJECTS: Project[] = [
     title: "Ask-me-anything RAG assistant",
     stage: "personal",
     topic: "ai",
-    order: 2,
+    order: 3,
     subtitle: "The assistant at the campfire: answers about me in my own voice.",
     tags: ["Python", "FastAPI", "Qdrant", "Claude API", "Promptfoo", "Langfuse", "Fly.io"],
     color: "#3a2a1c",

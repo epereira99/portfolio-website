@@ -90,12 +90,13 @@ export const STORIES: Record<StageId, Beat[][]> = {
   ],
 
   // Personal projects
-  // Five equal blocks, so the three projects get the same time: the empty first one sits under the chapter title, the
+  // Equal blocks, so the projects get the same time: the empty first one sits under the chapter title, the
   // empty last one under the ending (both take that part of this stage's time).
   personal: [
     [],
     // Drafts, so each project has a line to come in with: rewrite them in your own words.
     [{ say: "And in my own time, I build things like Financial Hub.", show: "financial-hub" }],
+    [{ say: "And an MCP server that tells AI assistants what Swedish tech employers ask for.", show: "swedish-job-market-mcp" }],
     [{ say: "And this website, every tree and campfire on it.", show: "portfolio-website" }],
     [{ say: "Plus the AI that answers as me at the campfire.", show: "portfolio-rag" }],
     [{ say: "Go to the About Me section and ask it something!", show: "portfolio-rag" }],

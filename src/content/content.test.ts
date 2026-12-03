@@ -53,6 +53,7 @@ describe("projects", () => {
         "jibs-case-competition",
         "saab-thesis",
         "financial-hub",
+        "swedish-job-market-mcp",
         "portfolio-website",
         "portfolio-rag",
         "effektify-reconciliation",
@@ -72,7 +73,7 @@ describe("projects", () => {
       "saab-thesis",
     ]);
     expect(slugs("stockholm")).toEqual(["effektify-reconciliation"]);
-    expect(slugs("personal")).toEqual(["financial-hub", "portfolio-website", "portfolio-rag"]);
+    expect(slugs("personal")).toEqual(["financial-hub", "swedish-job-market-mcp", "portfolio-website", "portfolio-rag"]);
   });
 
   test("never link to GitHub", () => {
